@@ -5,6 +5,5 @@ terraform {
     container_name       = "tfstate"
     key                  = "shopkart-terraform.tfstate"
     use_azuread_auth     = true
-    use_cli              = true
   }
 }
