@@ -59,7 +59,7 @@ spec:
             - name: NOTIFICATION_SERVICE_URL
               value: "http://shopkart-notification:3050"
             - name: FRONTEND_URL
-              value: "http://localhost:3000"
+              value: "http://20.187.233.154:3000"
           resources:
             requests:
               cpu: 100m

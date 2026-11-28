@@ -66,7 +66,7 @@ metadata:
   name: shopkart-web
   namespace: shopkart
 spec:
-  type: ClusterIP
+  type: LoadBalancer
   selector:
     app: shopkart-web
   ports:

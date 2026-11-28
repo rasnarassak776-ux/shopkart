@@ -70,7 +70,7 @@ spec:
             - name: AZURE_STORAGE_CONTAINER
               value: "shopkart-data"
             - name: FRONTEND_URL
-              value: "http://localhost:3000"
+              value: "http://20.187.233.154:3000"
           resources:
             requests:
               cpu: 100m
