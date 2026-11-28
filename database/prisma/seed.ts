@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import {
   PrismaClient,
   Prisma,
@@ -212,8 +213,8 @@ async function main() {
     const { id, ...data } = product;
     await prisma.product.upsert({
       where: { sku: product.sku },
-      update: data,
-      create: product,
+      update: { ...data, isActive: true, outOfStock: false },
+      create: { ...product, isActive: true, outOfStock: false },
     });
     void id;
   }
@@ -273,6 +274,38 @@ async function main() {
     {
       productId: "20000000-0000-4000-8000-000000000004",
       availableQuantity: 75,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000005",
+      availableQuantity: 40,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000006",
+      availableQuantity: 60,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000007",
+      availableQuantity: 25,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000008",
+      availableQuantity: 45,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000009",
+      availableQuantity: 15,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000010",
+      availableQuantity: 80,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000011",
+      availableQuantity: 35,
+    },
+    {
+      productId: "20000000-0000-4000-8000-000000000012",
+      availableQuantity: 20,
     },
   ];
 
