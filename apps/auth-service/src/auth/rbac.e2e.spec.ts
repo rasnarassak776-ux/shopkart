@@ -244,6 +244,16 @@ describe("Auth & RBAC (HTTP)", () => {
         ConfigModule.forRoot({
           isGlobal: true,
           ignoreEnvFile: true,
+          load: [
+            () => ({
+              JWT_ACCESS_SECRET: "test-only-access-secret-rbac-e2e-suite-01",
+              JWT_REFRESH_SECRET: "test-only-refresh-secret-rbac-e2e-suite-01",
+              JWT_ACCESS_EXPIRATION: "15m",
+              JWT_REFRESH_EXPIRATION: "7d",
+              JWT_ISSUER: "shopkart-auth-service",
+              JWT_AUDIENCE: "shopkart-client",
+            }),
+          ],
         }),
         PrismaModule,
         RedisModule,

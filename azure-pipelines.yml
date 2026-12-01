@@ -1,7 +1,7 @@
 # ShopKart Phase 4 – Azure DevOps Pipeline
-# Current Scope: Member 1 Continuous Integration (CI) Stage
+# Current Scope: Member 1 Continuous Integration (CI) Stage (Windows Self-Hosted Agent)
 #
-# Planned Full Architecture (sequential execution on 1 Microsoft-hosted runner):
+# Planned Full Architecture (sequential execution on 1 agent):
 #   CI (Member 1) -> BuildAndPush (Member 2) -> Deploy (Member 2) -> SmokeTest (Member 4)
 # Future templates (to be integrated only after team readiness):
 #   - pipelines/templates/build-push.yml  (Member 2, tag: $(Build.BuildId))
@@ -17,15 +17,16 @@ trigger:
       - '*.md'
       - 'docs/**'
 
-pr:
-  branches:
-    include:
-      - main
+# Disabled on the self-hosted pool because the GitHub repository is public.
+# Trusted-branch restrictions and pool authorization are also managed in Azure DevOps.
+pr: none
 
-# Manual execution from cicd/continuous-integration (or any branch) is enabled
-# automatically in Azure Pipelines when running the pipeline from that branch.
+# Manual execution from cicd/continuous-integration (or any trusted branch) is
+# supported directly in Azure Pipelines when queuing a run for that branch.
 pool:
-  vmImage: 'ubuntu-latest'
+  name: 'ShopKart-SelfHosted'
+  demands:
+    - Agent.OS -equals Windows_NT
 
 variables:
   NODE_VERSION: '22.x'
@@ -37,5 +38,6 @@ variables:
 stages:
   - template: pipelines/templates/ci.yml
     parameters:
+      poolName: 'ShopKart-SelfHosted'
       nodeVersion: '22.x'
-      junitOutputDir: '$(Agent.TempDirectory)/test-results'
+      junitOutputDir: '$(Agent.TempDirectory)\test-results'

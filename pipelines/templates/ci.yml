@@ -1,10 +1,13 @@
 parameters:
+  - name: poolName
+    type: string
+    default: 'ShopKart-SelfHosted'
   - name: nodeVersion
     type: string
     default: '22.x'
   - name: junitOutputDir
     type: string
-    default: '$(Agent.TempDirectory)/test-results'
+    default: '$(Agent.TempDirectory)\test-results'
 
 stages:
   - stage: CI
@@ -13,60 +16,102 @@ stages:
       - job: ValidateAndBuild
         displayName: 'Validate Monorepo, Terraform & Kubernetes'
         pool:
-          vmImage: 'ubuntu-latest'
+          name: '${{ parameters.poolName }}'
+          demands:
+            - Agent.OS -equals Windows_NT
+        workspace:
+          clean: all
         steps:
           - checkout: self
+            clean: true
             fetchDepth: 1
-            displayName: 'Checkout repository'
+            displayName: 'Checkout repository (clean)'
 
           - task: NodeTool@0
             displayName: 'Install Node.js ${{ parameters.nodeVersion }}'
             inputs:
               versionSpec: '${{ parameters.nodeVersion }}'
 
-          - script: npm ci
-            displayName: 'Install workspace dependencies (npm ci)'
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              $nodeVer = (& node -v).Trim()
+              $npmVer = (& npm.cmd -v).Trim()
+              Write-Host "Using Node.js $nodeVer (from $((Get-Command node).Source)) and npm $npmVer"
+              if ($nodeVer -notmatch '^v22\.') {
+                Write-Host "##[error]Expected Node.js 22.x from NodeTool@0, found $nodeVer"
+                exit 1
+              }
+              & npm.cmd ci
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            displayName: 'Verify Node.js 22.x and install workspace dependencies (npm ci)'
 
-          - script: npm run build --workspace=@shopkart/common
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              & npm.cmd run build --workspace=@shopkart/common
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: 'Build shared package (@shopkart/common)'
 
-          - script: npm run db:generate
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              & npm.cmd run db:generate
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: 'Generate Prisma client'
 
           # Note: Backend NestJS services currently lack .eslintrc* configuration files,
           # so running root `npm run lint` fails with ESLint missing-config exit code 2.
           # Backend code quality is enforced below via strict TypeScript compilation.
-          - script: npm run lint --workspace=web
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              & npm.cmd run lint --workspace=web
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: 'Lint frontend workspace (web)'
 
-          - script: |
-              set -euo pipefail
-              for service in auth-service catalog-service cart-service order-service notification-service web; do
-                echo "=== Typechecking apps/$service ==="
-                npx tsc --noEmit -p "apps/$service/tsconfig.json"
-              done
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              $services = @('auth-service', 'catalog-service', 'cart-service', 'order-service', 'notification-service', 'web')
+              foreach ($service in $services) {
+                Write-Host "=== Typechecking apps/$service ==="
+                $tsconfigPath = Join-Path "apps" (Join-Path $service "tsconfig.json")
+                & npx.cmd tsc --noEmit -p $tsconfigPath
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
             displayName: 'TypeScript check for all six applications'
 
-          - script: |
-              set -uo pipefail
-              mkdir -p "${{ parameters.junitOutputDir }}"
-              REPORTER_PATH="$(Build.SourcesDirectory)/pipelines/scripts/jest-junit-reporter.js"
-              EXIT_CODE=0
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              $junitDir = "${{ parameters.junitOutputDir }}"
+              if (Test-Path -LiteralPath $junitDir) {
+                Remove-Item -LiteralPath $junitDir -Recurse -Force
+              }
+              New-Item -ItemType Directory -Path $junitDir -Force | Out-Null
 
-              for workspace in auth-service catalog-service cart-service order-service notification-service web; do
-                echo "=== Running Jest tests for $workspace ==="
-                export JUNIT_SUITE_NAME="$workspace"
-                export JUNIT_OUTPUT_FILE="${{ parameters.junitOutputDir }}/$workspace-junit.xml"
-                if ! npm test --workspace="$workspace" -- --ci --reporters=default --reporters="$REPORTER_PATH"; then
-                  EXIT_CODE=1
-                fi
-                if [ ! -s "$JUNIT_OUTPUT_FILE" ]; then
-                  echo "##[error]Expected JUnit report file missing or empty: $JUNIT_OUTPUT_FILE"
-                  EXIT_CODE=1
-                fi
-              done
+              $reporterPath = Join-Path "$(Build.SourcesDirectory)" "pipelines\scripts\jest-junit-reporter.js"
+              if (-not (Test-Path -LiteralPath $reporterPath)) {
+                Write-Host "##[error]JUnit reporter script not found: $reporterPath"
+                exit 1
+              }
 
-              exit $EXIT_CODE
+              $workspaces = @('auth-service', 'catalog-service', 'cart-service', 'order-service', 'notification-service', 'web')
+              $exitCode = 0
+
+              foreach ($workspace in $workspaces) {
+                Write-Host "=== Running Jest tests for $workspace ==="
+                $junitFile = Join-Path $junitDir "$workspace-junit.xml"
+                $env:JUNIT_SUITE_NAME = $workspace
+                $env:JUNIT_OUTPUT_FILE = $junitFile
+
+                & npm.cmd test --workspace="$workspace" -- --ci --reporters=default "--reporters=$reporterPath"
+                if ($LASTEXITCODE -ne 0) {
+                  Write-Host "##[error]Jest tests failed for workspace: $workspace"
+                  $exitCode = 1
+                }
+                if (-not (Test-Path -LiteralPath $junitFile) -or ((Get-Item -LiteralPath $junitFile).Length -eq 0)) {
+                  Write-Host "##[error]Expected JUnit report file missing or empty: $junitFile"
+                  $exitCode = 1
+                }
+              }
+
+              exit $exitCode
             displayName: 'Run Jest tests for all six applications (JUnit XML)'
 
           - task: PublishTestResults@2
@@ -81,17 +126,22 @@ stages:
               failTaskOnFailedTests: true
               failTaskOnMissingResultsFile: true
 
-          - script: |
-              set -euo pipefail
-              for service in auth-service catalog-service cart-service order-service notification-service; do
-                echo "=== Building $service ==="
-                npm run build --workspace="$service"
-              done
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              $services = @('auth-service', 'catalog-service', 'cart-service', 'order-service', 'notification-service')
+              foreach ($service in $services) {
+                Write-Host "=== Building $service ==="
+                & npm.cmd run build --workspace="$service"
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
             displayName: 'Build all five backend NestJS services'
 
           # Empty NEXT_PUBLIC_* variables enforce same-origin /api/v1/* browser requests
           # while INTERNAL_*_URL values compile Next.js rewrites to AKS service DNS names.
-          - script: npm run build --workspace=web
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              & npm.cmd run build --workspace=web
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: 'Build frontend workspace (web)'
             env:
               NEXT_PUBLIC_API_URL: ''
@@ -105,19 +155,44 @@ stages:
               INTERNAL_ORDER_URL: 'http://shopkart-order:3040'
               INTERNAL_NOTIFICATION_URL: 'http://shopkart-notification:3050'
 
-          - script: |
-              set -euo pipefail
-              command -v terraform >/dev/null 2>&1 || { echo "##[error]terraform CLI is not available on the agent"; exit 1; }
-              terraform version
-              terraform fmt -check -recursive terraform
-              terraform -chdir=terraform init -backend=false -input=false
-              terraform -chdir=terraform validate
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              $tfCmd = Get-Command terraform -ErrorAction SilentlyContinue
+              if (-not $tfCmd) {
+                Write-Host "##[error]terraform CLI is not available on the agent"
+                exit 1
+              }
+              & terraform version
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              $tfCacheDir = Join-Path "terraform" ".terraform"
+              if (Test-Path -LiteralPath $tfCacheDir) {
+                Remove-Item -LiteralPath $tfCacheDir -Recurse -Force
+              }
+
+              & terraform fmt -check -recursive terraform
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              & terraform "-chdir=terraform" init -backend=false -input=false
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              & terraform "-chdir=terraform" validate
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             displayName: 'Terraform format and validation (backend disabled)'
 
-          - script: |
-              set -euo pipefail
-              command -v kubectl >/dev/null 2>&1 || { echo "##[error]kubectl CLI is not available on the agent"; exit 1; }
-              kubectl version --client
-              kubectl kustomize k8s/terraform > /dev/null
-              echo "Kubernetes Kustomize validation succeeded for k8s/terraform."
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              $kubectlCmd = Get-Command kubectl -ErrorAction SilentlyContinue
+              if (-not $kubectlCmd) {
+                Write-Host "##[error]kubectl CLI is not available on the agent"
+                exit 1
+              }
+              $env:KUBECONFIG = Join-Path "$(Agent.TempDirectory)" "nonexistent-kubeconfig"
+              & kubectl version --client
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              $kustomizeDir = Join-Path "k8s" "terraform"
+              & kubectl kustomize $kustomizeDir | Out-Null
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Write-Host "Kubernetes Kustomize validation succeeded for $kustomizeDir."
             displayName: 'Kubernetes Kustomize rendering validation'
