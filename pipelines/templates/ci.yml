@@ -1,0 +1,123 @@
+parameters:
+  - name: nodeVersion
+    type: string
+    default: '22.x'
+  - name: junitOutputDir
+    type: string
+    default: '$(Agent.TempDirectory)/test-results'
+
+stages:
+  - stage: CI
+    displayName: 'Continuous Integration (Validate, Test, Build)'
+    jobs:
+      - job: ValidateAndBuild
+        displayName: 'Validate Monorepo, Terraform & Kubernetes'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+            fetchDepth: 1
+            displayName: 'Checkout repository'
+
+          - task: NodeTool@0
+            displayName: 'Install Node.js ${{ parameters.nodeVersion }}'
+            inputs:
+              versionSpec: '${{ parameters.nodeVersion }}'
+
+          - script: npm ci
+            displayName: 'Install workspace dependencies (npm ci)'
+
+          - script: npm run build --workspace=@shopkart/common
+            displayName: 'Build shared package (@shopkart/common)'
+
+          - script: npm run db:generate
+            displayName: 'Generate Prisma client'
+
+          # Note: Backend NestJS services currently lack .eslintrc* configuration files,
+          # so running root `npm run lint` fails with ESLint missing-config exit code 2.
+          # Backend code quality is enforced below via strict TypeScript compilation.
+          - script: npm run lint --workspace=web
+            displayName: 'Lint frontend workspace (web)'
+
+          - script: |
+              set -euo pipefail
+              for service in auth-service catalog-service cart-service order-service notification-service web; do
+                echo "=== Typechecking apps/$service ==="
+                npx tsc --noEmit -p "apps/$service/tsconfig.json"
+              done
+            displayName: 'TypeScript check for all six applications'
+
+          - script: |
+              set -uo pipefail
+              mkdir -p "${{ parameters.junitOutputDir }}"
+              REPORTER_PATH="$(Build.SourcesDirectory)/pipelines/scripts/jest-junit-reporter.js"
+              EXIT_CODE=0
+
+              for workspace in auth-service catalog-service cart-service order-service notification-service web; do
+                echo "=== Running Jest tests for $workspace ==="
+                export JUNIT_SUITE_NAME="$workspace"
+                export JUNIT_OUTPUT_FILE="${{ parameters.junitOutputDir }}/$workspace-junit.xml"
+                if ! npm test --workspace="$workspace" -- --ci --reporters=default --reporters="$REPORTER_PATH"; then
+                  EXIT_CODE=1
+                fi
+                if [ ! -s "$JUNIT_OUTPUT_FILE" ]; then
+                  echo "##[error]Expected JUnit report file missing or empty: $JUNIT_OUTPUT_FILE"
+                  EXIT_CODE=1
+                fi
+              done
+
+              exit $EXIT_CODE
+            displayName: 'Run Jest tests for all six applications (JUnit XML)'
+
+          - task: PublishTestResults@2
+            displayName: 'Publish JUnit test results'
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '*-junit.xml'
+              searchFolder: '${{ parameters.junitOutputDir }}'
+              mergeTestResults: true
+              testRunTitle: 'ShopKart CI Jest Suite ($(Build.SourceBranchName))'
+              failTaskOnFailedTests: true
+              failTaskOnMissingResultsFile: true
+
+          - script: |
+              set -euo pipefail
+              for service in auth-service catalog-service cart-service order-service notification-service; do
+                echo "=== Building $service ==="
+                npm run build --workspace="$service"
+              done
+            displayName: 'Build all five backend NestJS services'
+
+          # Empty NEXT_PUBLIC_* variables enforce same-origin /api/v1/* browser requests
+          # while INTERNAL_*_URL values compile Next.js rewrites to AKS service DNS names.
+          - script: npm run build --workspace=web
+            displayName: 'Build frontend workspace (web)'
+            env:
+              NEXT_PUBLIC_API_URL: ''
+              NEXT_PUBLIC_CATALOG_API_URL: ''
+              NEXT_PUBLIC_CART_API_URL: ''
+              NEXT_PUBLIC_ORDER_API_URL: ''
+              NEXT_PUBLIC_NOTIFICATION_API_URL: ''
+              INTERNAL_AUTH_URL: 'http://shopkart-auth:3010'
+              INTERNAL_CATALOG_URL: 'http://shopkart-catalog:3020'
+              INTERNAL_CART_URL: 'http://shopkart-cart:3030'
+              INTERNAL_ORDER_URL: 'http://shopkart-order:3040'
+              INTERNAL_NOTIFICATION_URL: 'http://shopkart-notification:3050'
+
+          - script: |
+              set -euo pipefail
+              command -v terraform >/dev/null 2>&1 || { echo "##[error]terraform CLI is not available on the agent"; exit 1; }
+              terraform version
+              terraform fmt -check -recursive terraform
+              terraform -chdir=terraform init -backend=false -input=false
+              terraform -chdir=terraform validate
+            displayName: 'Terraform format and validation (backend disabled)'
+
+          - script: |
+              set -euo pipefail
+              command -v kubectl >/dev/null 2>&1 || { echo "##[error]kubectl CLI is not available on the agent"; exit 1; }
+              kubectl version --client
+              kubectl kustomize k8s/terraform > /dev/null
+              echo "Kubernetes Kustomize validation succeeded for k8s/terraform."
+            displayName: 'Kubernetes Kustomize rendering validation'
