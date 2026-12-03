@@ -1,0 +1,97 @@
+﻿# ShopKart Phase 4 - Member 2
+# Build and push application images to Azure Container Registry
+
+stages:
+  - stage: BuildAndPush
+    displayName: Build and Push Docker Images
+    dependsOn: CI
+    condition: succeeded()
+
+    jobs:
+      - job: BuildAndPushImages
+        displayName: Build and Push Six Application Images
+
+        steps:
+          - checkout: self
+
+          - task: AzureCLI@2
+            displayName: Login to ACR, Build and Push Images
+            inputs:
+              azureSubscription: 'shopkart-azure-connection'
+              scriptType: ps
+              scriptLocation: inlineScript
+              inlineScript: |
+                $ErrorActionPreference = "Stop"
+
+                $acr = "$(ACR_LOGIN_SERVER)"
+                $tag = "$(IMAGE_TAG)"
+
+                Write-Host "Logging in to Azure Container Registry..."
+                az acr login --name "$(ACR_NAME)"
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "ACR login failed"
+                }
+
+                $images = @(
+                    @{ Name = "shopkart-auth"; Dockerfile = "Dockerfile.auth" },
+                    @{ Name = "shopkart-cart"; Dockerfile = "Dockerfile.cart" },
+                    @{ Name = "shopkart-catalog"; Dockerfile = "Dockerfile.catalog" },
+                    @{ Name = "shopkart-notification"; Dockerfile = "Dockerfile.notification" },
+                    @{ Name = "shopkart-order"; Dockerfile = "Dockerfile.order" }
+                )
+
+                foreach ($item in $images) {
+                    $image = "$acr/$($item.Name):$tag"
+
+                    Write-Host "Building $image"
+
+                    docker build `
+                      -f $item.Dockerfile `
+                      -t $image .
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker build failed: $($item.Name)"
+                    }
+
+                    Write-Host "Pushing $image"
+
+                    docker push $image
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker push failed: $($item.Name)"
+                    }
+                }
+
+                $webImage = "$acr/shopkart-web:$tag"
+
+                Write-Host "Building frontend image: $webImage"
+
+                docker build `
+                  -f Dockerfile.web `
+                  -t $webImage `
+                  --build-arg "NEXT_PUBLIC_API_URL=" `
+                  --build-arg "NEXT_PUBLIC_CATALOG_API_URL=" `
+                  --build-arg "NEXT_PUBLIC_CART_API_URL=" `
+                  --build-arg "NEXT_PUBLIC_ORDER_API_URL=" `
+                  --build-arg "NEXT_PUBLIC_NOTIFICATION_API_URL=" `
+                  --build-arg "INTERNAL_AUTH_URL=http://shopkart-auth:3010" `
+                  --build-arg "INTERNAL_CATALOG_URL=http://shopkart-catalog:3020" `
+                  --build-arg "INTERNAL_CART_URL=http://shopkart-cart:3030" `
+                  --build-arg "INTERNAL_ORDER_URL=http://shopkart-order:3040" `
+                  --build-arg "INTERNAL_NOTIFICATION_URL=http://shopkart-notification:3050" `
+                  .
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Frontend Docker build failed"
+                }
+
+                Write-Host "Pushing frontend image: $webImage"
+
+                docker push $webImage
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Frontend Docker push failed"
+                }
+
+                Write-Host "All six application images built and pushed successfully."
