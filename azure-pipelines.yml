@@ -1,4 +1,5 @@
-﻿# ShopKart Phase 4 - Azure DevOps Pipeline
+﻿
+# ShopKart Phase 4 - Azure DevOps Pipeline
 # CI -> BuildAndPush -> Deploy -> SmokeTest
 
 trigger:
@@ -23,6 +24,7 @@ variables:
   ACR_LOGIN_SERVER: 'shopkarttfacr2026.azurecr.io'
   IMAGE_TAG: '$(Build.BuildId)'
   K8S_NAMESPACE: 'shopkart'
+  SHOPKART_BASE_URL: 'http://20.187.233.154:3000'
 
 stages:
   - template: pipelines/templates/ci.yml
