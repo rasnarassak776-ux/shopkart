@@ -31,16 +31,32 @@ stages:
                 $tag = "$(IMAGE_TAG)"
                 $tenantId = "e1c46fb2-209d-482e-9f3e-2b5d3d17ca57"
 
+
+                # Create an isolated kubeconfig for this deployment
+                $kubeconfigPath = Join-Path "$(Agent.TempDirectory)" "shopkart-aks-$([guid]::NewGuid().ToString('N')).config"
+
+                $env:KUBECONFIG = $kubeconfigPath
+
+                Write-Host "Using isolated Kubernetes configuration."
+
                 Write-Host "Getting standard AKS user credentials..."
 
                 az aks get-credentials `
                   --resource-group $resourceGroup `
                   --name $clusterName `
+                  --file "$kubeconfigPath" `
                   --overwrite-existing
 
                 if ($LASTEXITCODE -ne 0) {
                     throw "Failed to retrieve AKS user credentials."
                 }
+
+                if (-not (Test-Path -LiteralPath $kubeconfigPath)) {
+                    throw "AKS kubeconfig was not created."
+                }
+
+                Write-Host "AKS credentials retrieved successfully."
+
 
                 # Explicitly configure Azure Pipelines tenant ID
                 $env:AZURESUBSCRIPTION_TENANT_ID = $tenantId
@@ -60,9 +76,12 @@ stages:
 
                 Write-Host "Configuring Azure Pipelines Entra authentication..."
 
+
                 kubelogin convert-kubeconfig `
+                  --kubeconfig "$kubeconfigPath" `
                   --login azurepipelines `
                   --tenant-id "$env:AZURESUBSCRIPTION_TENANT_ID"
+
 
                 if ($LASTEXITCODE -ne 0) {
                     throw "kubelogin authentication configuration failed."
