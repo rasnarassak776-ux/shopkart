@@ -116,7 +116,9 @@ jobs:
       allowTestOrders: 'false'
 ```
 
-Define `SHOPKART_BASE_URL` as the deployed frontend URL and define
+The root pipeline defines `SHOPKART_BASE_URL` as the current deployed frontend
+URL (`http://20.187.233.154:3000`); update that value when the endpoint changes.
+The template rejects empty, unresolved, or non-HTTP(S) URLs. Define
 `SHOPKART_TEST_EMAIL` and `SHOPKART_TEST_PASSWORD` as secret pipeline variables
 (or link them from an approved variable group) when authenticated coverage is
 desired. Public checks still run without them. Keep all three safety parameters

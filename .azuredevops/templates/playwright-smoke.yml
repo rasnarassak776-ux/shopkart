@@ -40,8 +40,12 @@ jobs:
 
       - bash: |
           set -euo pipefail
-          if [[ -z "$SHOPKART_BASE_URL" ]]; then
-            echo "SHOPKART_BASE_URL must point to the deployed frontend."
+          if [[ -z "$SHOPKART_BASE_URL" || "$SHOPKART_BASE_URL" =~ \$\( ]]; then
+            echo "SHOPKART_BASE_URL is empty or contains an unresolved Azure DevOps variable."
+            exit 1
+          fi
+          if ! node -e 'try { const url = new URL(process.argv[1]); if (!["http:", "https:"].includes(url.protocol)) process.exitCode = 1; } catch { process.exitCode = 1; }' "$SHOPKART_BASE_URL"; then
+            echo "SHOPKART_BASE_URL must be an absolute HTTP(S) URL."
             exit 1
           fi
         displayName: Validate smoke-test configuration
