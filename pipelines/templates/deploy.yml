@@ -1,5 +1,6 @@
-﻿# ShopKart Phase 4 - Member 2
-# Deploy application images to AKS and verify readiness
+
+# ShopKart Phase 4 - Member 2
+# Secure AKS deployment using Microsoft Entra ID and custom Azure RBAC
 
 stages:
   - stage: Deploy
@@ -15,7 +16,7 @@ stages:
           - checkout: self
 
           - task: AzureCLI@2
-            displayName: Deploy six application images to AKS
+            displayName: Securely Deploy Six Application Images to AKS
             inputs:
               azureSubscription: 'shopkart-azure-connection'
               scriptType: ps
@@ -29,22 +30,31 @@ stages:
                 $acr = "$(ACR_LOGIN_SERVER)"
                 $tag = "$(IMAGE_TAG)"
 
-                Write-Host "Getting AKS admin credentials..."
+                Write-Host "Getting standard AKS user credentials..."
 
                 az aks get-credentials `
                   --resource-group $resourceGroup `
                   --name $clusterName `
-                  --admin `
                   --overwrite-existing
 
                 if ($LASTEXITCODE -ne 0) {
-                    throw "Failed to retrieve AKS credentials."
+                    throw "Failed to retrieve AKS user credentials."
                 }
 
-                kubectl get namespace $namespace
+                Write-Host "Configuring Azure Pipelines Entra authentication..."
+
+                kubelogin convert-kubeconfig -l azurepipelines
 
                 if ($LASTEXITCODE -ne 0) {
-                    throw "Kubernetes namespace verification failed."
+                    throw "kubelogin authentication configuration failed."
+                }
+
+                Write-Host "Verifying namespace deployment permissions..."
+
+                kubectl get deployments -n $namespace
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Pipeline does not have deployment read permissions."
                 }
 
                 $deployments = @(
@@ -101,8 +111,9 @@ stages:
                     Write-Host "Deployment failed. Attempting rollback."
 
                     $rollbackNames = @($updated.ToArray())
-[array]::Reverse($rollbackNames)
-foreach ($name in $rollbackNames) {
+                    [array]::Reverse($rollbackNames)
+
+                    foreach ($name in $rollbackNames) {
                         Write-Host "Rolling back $name"
 
                         kubectl rollout undo `
@@ -116,4 +127,6 @@ foreach ($name in $rollbackNames) {
 
                     throw
                 }
-
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)

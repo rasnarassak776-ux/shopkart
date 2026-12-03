@@ -1,0 +1,23 @@
+﻿{
+    "Actions":  [
+
+                ],
+    "Name":  "ShopKart AKS Deployment Operator",
+    "Description":  "Allows ShopKart CI/CD to update deployments and inspect rollout resources in its assigned namespace. Excludes Secrets and RBAC management.",
+    "IsCustom":  true,
+    "NotDataActions":  [
+
+                       ],
+    "NotActions":  [
+
+                   ],
+    "DataActions":  [
+                        "Microsoft.ContainerService/managedClusters/apps/deployments/read",
+                        "Microsoft.ContainerService/managedClusters/apps/deployments/write",
+                        "Microsoft.ContainerService/managedClusters/apps/replicasets/read",
+                        "Microsoft.ContainerService/managedClusters/pods/read"
+                    ],
+    "AssignableScopes":  [
+                             "/subscriptions/d2c7c637-f4b0-4bc4-ad16-fcc75ec61593"
+                         ]
+}
