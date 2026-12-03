@@ -51,6 +51,7 @@ stages:
         parameters:
           jobName: shopkartPlaywrightSmoke
           dependsOn: []
+          baseUrl: 'http://20.187.233.154:3000'
           allowTestOrders: 'false'
           testAccountIsDedicated: 'false'
           nonProductionApproved: 'false'

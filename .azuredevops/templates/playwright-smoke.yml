@@ -6,6 +6,9 @@ parameters:
   - name: dependsOn
     type: object
     default: []
+  - name: baseUrl
+    type: string
+    default: 'http://20.187.233.154:3000'
   - name: allowTestOrders
     type: string
     default: 'false'
@@ -22,6 +25,7 @@ jobs:
     dependsOn: ${{ parameters.dependsOn }}
     pool:
       vmImage: ubuntu-latest
+
     steps:
       - checkout: self
 
@@ -38,23 +42,25 @@ jobs:
 
       - bash: |
           set -euo pipefail
+
           if [[ -z "$SHOPKART_BASE_URL" || "$SHOPKART_BASE_URL" =~ \$\( ]]; then
             echo "SHOPKART_BASE_URL is empty or contains an unresolved Azure DevOps variable."
             exit 1
           fi
+
           if ! node -e 'try { const url = new URL(process.argv[1]); if (!["http:", "https:"].includes(url.protocol)) process.exitCode = 1; } catch { process.exitCode = 1; }' "$SHOPKART_BASE_URL"; then
             echo "SHOPKART_BASE_URL must be an absolute HTTP(S) URL."
             exit 1
           fi
         displayName: Validate smoke-test configuration
         env:
-          SHOPKART_BASE_URL: $(SHOPKART_BASE_URL)
+          SHOPKART_BASE_URL: ${{ parameters.baseUrl }}
 
       - script: npm run test:e2e --workspace=web
         displayName: Run Shopkart Playwright smoke tests
         env:
           CI: 'true'
-          SHOPKART_BASE_URL: $(SHOPKART_BASE_URL)
+          SHOPKART_BASE_URL: ${{ parameters.baseUrl }}
           SHOPKART_TEST_EMAIL: $(SHOPKART_TEST_EMAIL)
           SHOPKART_TEST_PASSWORD: $(SHOPKART_TEST_PASSWORD)
           SHOPKART_ALLOW_TEST_ORDERS: ${{ parameters.allowTestOrders }}
