@@ -42,11 +42,27 @@ stages:
                     throw "Failed to retrieve AKS user credentials."
                 }
 
+                # Explicitly configure Azure Pipelines tenant ID
+                $env:AZURESUBSCRIPTION_TENANT_ID = $tenantId
+
+                Write-Host "Checking kubelogin version..."
+                kubelogin --version
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "kubelogin is not available."
+                }
+
+                Write-Host "Verifying tenant ID configuration..."
+
+                if ([string]::IsNullOrWhiteSpace($env:AZURESUBSCRIPTION_TENANT_ID)) {
+                    throw "Azure Pipelines tenant ID is missing."
+                }
+
                 Write-Host "Configuring Azure Pipelines Entra authentication..."
 
                 kubelogin convert-kubeconfig `
-                  -l azurepipelines `
-                  --tenant-id $tenantId
+                  --login azurepipelines `
+                  --tenant-id "$env:AZURESUBSCRIPTION_TENANT_ID"
 
                 if ($LASTEXITCODE -ne 0) {
                     throw "kubelogin authentication configuration failed."
