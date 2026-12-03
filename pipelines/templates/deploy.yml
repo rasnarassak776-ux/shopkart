@@ -1,0 +1,119 @@
+﻿# ShopKart Phase 4 - Member 2
+# Deploy application images to AKS and verify readiness
+
+stages:
+  - stage: Deploy
+    displayName: Deploy ShopKart to AKS
+    dependsOn: BuildAndPush
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+    jobs:
+      - job: DeployToAKS
+        displayName: Deploy and Verify AKS Rollouts
+
+        steps:
+          - checkout: self
+
+          - task: AzureCLI@2
+            displayName: Deploy six application images to AKS
+            inputs:
+              azureSubscription: 'shopkart-azure-connection'
+              scriptType: ps
+              scriptLocation: inlineScript
+              inlineScript: |
+                $ErrorActionPreference = "Stop"
+
+                $resourceGroup = "shopkart-terraform"
+                $clusterName = "shopkart-aks-terraform"
+                $namespace = "$(K8S_NAMESPACE)"
+                $acr = "$(ACR_LOGIN_SERVER)"
+                $tag = "$(IMAGE_TAG)"
+
+                Write-Host "Getting AKS admin credentials..."
+
+                az aks get-credentials `
+                  --resource-group $resourceGroup `
+                  --name $clusterName `
+                  --admin `
+                  --overwrite-existing
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Failed to retrieve AKS credentials."
+                }
+
+                kubectl get namespace $namespace
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Kubernetes namespace verification failed."
+                }
+
+                $deployments = @(
+                    @{ Name = "shopkart-auth"; Container = "auth"; Image = "$acr/shopkart-auth:$tag" },
+                    @{ Name = "shopkart-cart"; Container = "cart"; Image = "$acr/shopkart-cart:$tag" },
+                    @{ Name = "shopkart-catalog"; Container = "catalog"; Image = "$acr/shopkart-catalog:$tag" },
+                    @{ Name = "shopkart-notification"; Container = "notification"; Image = "$acr/shopkart-notification:$tag" },
+                    @{ Name = "shopkart-order"; Container = "order"; Image = "$acr/shopkart-order:$tag" },
+                    @{ Name = "shopkart-web"; Container = "web"; Image = "$acr/shopkart-web:$tag" }
+                )
+
+                $updated = [System.Collections.Generic.List[string]]::new()
+
+                try {
+                    foreach ($item in $deployments) {
+                        Write-Host "Updating $($item.Name) to $($item.Image)"
+
+                        kubectl set image `
+                          "deployment/$($item.Name)" `
+                          "$($item.Container)=$($item.Image)" `
+                          -n $namespace
+
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Failed to update $($item.Name)"
+                        }
+
+                        $updated.Add($item.Name)
+                    }
+
+                    foreach ($name in $updated) {
+                        Write-Host "Waiting for rollout: $name"
+
+                        kubectl rollout status `
+                          "deployment/$name" `
+                          -n $namespace `
+                          --timeout=300s
+
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Rollout failed for $name"
+                        }
+                    }
+
+                    Write-Host "Verifying all application deployments..."
+
+                    kubectl get deployments -n $namespace
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Failed to verify deployments."
+                    }
+
+                    Write-Host "All six application deployments are ready."
+                }
+                catch {
+                    Write-Host "Deployment failed. Attempting rollback."
+
+                    $rollbackNames = @($updated.ToArray())
+[array]::Reverse($rollbackNames)
+foreach ($name in $rollbackNames) {
+                        Write-Host "Rolling back $name"
+
+                        kubectl rollout undo `
+                          "deployment/$name" `
+                          -n $namespace
+
+                        if ($LASTEXITCODE -ne 0) {
+                            Write-Warning "Rollback command failed for $name"
+                        }
+                    }
+
+                    throw
+                }
+

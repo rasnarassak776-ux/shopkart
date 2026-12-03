@@ -1,5 +1,5 @@
-# ShopKart Phase 4 - Azure DevOps Pipeline
-# CI (Member 1) -> BuildAndPush (Member 2)
+﻿# ShopKart Phase 4 - Azure DevOps Pipeline
+# CI -> BuildAndPush -> Deploy -> SmokeTest
 
 trigger:
   branches:
@@ -32,3 +32,20 @@ stages:
       junitOutputDir: '$(Agent.TempDirectory)\test-results'
 
   - template: pipelines/templates/build-push.yml
+
+  - template: pipelines/templates/deploy.yml
+
+  - stage: SmokeTest
+    displayName: Playwright Smoke Tests
+    dependsOn: Deploy
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+
+    jobs:
+      - template: .azuredevops/templates/playwright-smoke.yml
+        parameters:
+          jobName: shopkartPlaywrightSmoke
+          dependsOn: []
+          baseUrl: $(SHOPKART_BASE_URL)
+          allowTestOrders: 'false'
+          testAccountIsDedicated: 'false'
+          nonProductionApproved: 'false'
