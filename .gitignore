@@ -22,6 +22,8 @@ build/
 .next/
 out/
 coverage/
+apps/web/playwright-report/
+apps/web/test-results/
 *.lcov
 
 # Monorepo / Tooling
