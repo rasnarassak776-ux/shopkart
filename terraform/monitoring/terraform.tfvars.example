@@ -1,0 +1,7 @@
+resource_group_name   = "shopkart-terraform"
+aks_cluster_name      = "shopkart-aks-terraform"
+postgres_server_name  = "shopkart-tf-postgres-2026"
+workspace_name        = "shopkart-monitoring-law"
+location              = "eastasia"
+retention_in_days     = 30
+alert_email           = "admin@example.com"
