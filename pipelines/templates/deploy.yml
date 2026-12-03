@@ -29,6 +29,7 @@ stages:
                 $namespace = "$(K8S_NAMESPACE)"
                 $acr = "$(ACR_LOGIN_SERVER)"
                 $tag = "$(IMAGE_TAG)"
+                $tenantId = "e1c46fb2-209d-482e-9f3e-2b5d3d17ca57"
 
                 Write-Host "Getting standard AKS user credentials..."
 
@@ -43,7 +44,9 @@ stages:
 
                 Write-Host "Configuring Azure Pipelines Entra authentication..."
 
-                kubelogin convert-kubeconfig -l azurepipelines
+                kubelogin convert-kubeconfig `
+                  -l azurepipelines `
+                  --tenant-id $tenantId
 
                 if ($LASTEXITCODE -ne 0) {
                     throw "kubelogin authentication configuration failed."
