@@ -1,3 +1,4 @@
+
 parameters:
   - name: jobName
     type: string
@@ -5,9 +6,6 @@ parameters:
   - name: dependsOn
     type: object
     default: []
-  - name: baseUrl
-    type: string
-    default: ''
   - name: allowTestOrders
     type: string
     default: 'false'
@@ -50,13 +48,13 @@ jobs:
           fi
         displayName: Validate smoke-test configuration
         env:
-          SHOPKART_BASE_URL: ${{ parameters.baseUrl }}
+          SHOPKART_BASE_URL: $(SHOPKART_BASE_URL)
 
       - script: npm run test:e2e --workspace=web
         displayName: Run Shopkart Playwright smoke tests
         env:
           CI: 'true'
-          SHOPKART_BASE_URL: ${{ parameters.baseUrl }}
+          SHOPKART_BASE_URL: $(SHOPKART_BASE_URL)
           SHOPKART_TEST_EMAIL: $(SHOPKART_TEST_EMAIL)
           SHOPKART_TEST_PASSWORD: $(SHOPKART_TEST_PASSWORD)
           SHOPKART_ALLOW_TEST_ORDERS: ${{ parameters.allowTestOrders }}

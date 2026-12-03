@@ -27,16 +27,20 @@ variables:
   SHOPKART_BASE_URL: 'http://20.187.233.154:3000'
 
 stages:
+  # Stage 1: Continuous Integration
   - template: pipelines/templates/ci.yml
     parameters:
       poolName: 'ShopKart-SelfHosted'
       nodeVersion: '22.x'
       junitOutputDir: '$(Agent.TempDirectory)\test-results'
 
+  # Stage 2: Build and Push Docker Images to ACR
   - template: pipelines/templates/build-push.yml
 
+  # Stage 3: Deploy applications to Azure Kubernetes Service
   - template: pipelines/templates/deploy.yml
 
+  # Stage 4: Playwright Smoke Tests
   - stage: SmokeTest
     displayName: Playwright Smoke Tests
     dependsOn: Deploy
@@ -47,7 +51,6 @@ stages:
         parameters:
           jobName: shopkartPlaywrightSmoke
           dependsOn: []
-          baseUrl: $(SHOPKART_BASE_URL)
           allowTestOrders: 'false'
           testAccountIsDedicated: 'false'
           nonProductionApproved: 'false'
