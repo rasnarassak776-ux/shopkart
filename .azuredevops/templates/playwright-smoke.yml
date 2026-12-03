@@ -1,0 +1,78 @@
+parameters:
+  - name: jobName
+    type: string
+    default: shopkartPlaywrightSmoke
+  - name: dependsOn
+    type: object
+    default: []
+  - name: baseUrl
+    type: string
+    default: ''
+  - name: allowTestOrders
+    type: string
+    default: 'false'
+  - name: testAccountIsDedicated
+    type: string
+    default: 'false'
+  - name: nonProductionApproved
+    type: string
+    default: 'false'
+
+jobs:
+  - job: ${{ parameters.jobName }}
+    displayName: Shopkart Playwright smoke tests
+    dependsOn: ${{ parameters.dependsOn }}
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+      - checkout: self
+
+      - task: NodeTool@0
+        displayName: Use Node.js 22
+        inputs:
+          versionSpec: 22.x
+
+      - script: npm ci
+        displayName: Install locked npm workspace dependencies
+
+      - script: npx playwright install --with-deps chromium
+        displayName: Install Playwright Chromium
+
+      - bash: |
+          set -euo pipefail
+          if [[ -z "$SHOPKART_BASE_URL" ]]; then
+            echo "SHOPKART_BASE_URL must point to the deployed frontend."
+            exit 1
+          fi
+        displayName: Validate smoke-test configuration
+        env:
+          SHOPKART_BASE_URL: ${{ parameters.baseUrl }}
+
+      - script: npm run test:e2e --workspace=web
+        displayName: Run Shopkart Playwright smoke tests
+        env:
+          CI: 'true'
+          SHOPKART_BASE_URL: ${{ parameters.baseUrl }}
+          SHOPKART_TEST_EMAIL: $(SHOPKART_TEST_EMAIL)
+          SHOPKART_TEST_PASSWORD: $(SHOPKART_TEST_PASSWORD)
+          SHOPKART_ALLOW_TEST_ORDERS: ${{ parameters.allowTestOrders }}
+          SHOPKART_TEST_ACCOUNT_IS_DEDICATED: ${{ parameters.testAccountIsDedicated }}
+          SHOPKART_NON_PRODUCTION_APPROVED: ${{ parameters.nonProductionApproved }}
+
+      - task: PublishTestResults@2
+        displayName: Publish Playwright JUnit results
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFormat: JUnit
+          testResultsFiles: apps/web/test-results/junit.xml
+          searchFolder: $(System.DefaultWorkingDirectory)
+          failTaskOnFailedTests: true
+          publishRunAttachments: true
+
+      - task: PublishPipelineArtifact@1
+        displayName: Publish Playwright HTML report
+        condition: always()
+        inputs:
+          targetPath: apps/web/playwright-report
+          artifact: playwright-smoke-report
+          publishLocation: pipeline
